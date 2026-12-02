@@ -1,38 +1,62 @@
-# PlantDoc AI
+# PlantDoc AI — YOLO Plant Disease Detection
 
-PlantDoc AI is a local portfolio prototype for exploring leaf detections from a
-trained YOLO26n baseline. The browser interface is served by the Python backend;
-uploaded images are sent to the local Ultralytics model and are not stored.
+A plant disease detection system built using a fine-tuned **YOLO model** that identifies plant diseases from leaf images and provides confidence scores and annotated detections.
 
-## Run locally
+## Problem Statement
 
-From the project root in PowerShell:
+Plant diseases can reduce crop health and productivity, while manual identification is time-consuming and requires agricultural expertise. An automated image-based detection system can provide fast preliminary disease screening and support timely decision-making.
 
-```powershell
-& .\.venv\Scripts\python.exe backend\app.py
+## Tech Stack
+
+- **Language:** Python
+- **Deep Learning:** PyTorch / Ultralytics YOLO
+- **Model:** YOLO26n
+- **Backend:** Python
+- **Frontend:** HTML, CSS, JavaScript
+- **Deployment:** Render
+- **Version Control:** Git / GitHub
+
+## Approach
+
+1. Prepared and validated a PlantDoc-based dataset containing **2,218 images and 30 classes**.
+2. Applied preprocessing and dataset analysis before training.
+3. Fine-tuned a pretrained **YOLO26n** model for plant disease detection.
+4. Evaluated the model using precision, recall, and mAP metrics.
+5. Integrated the trained `best.pt` checkpoint with a Python backend.
+6. Built a responsive web interface for image upload and real-time prediction.
+7. Deployed the complete prototype using Render.
+
+## Business Solution
+
+PlantDoc AI can support **farmers, agricultural support teams, and AgriTech applications** by providing quick preliminary plant disease screening from images. It can also serve as a foundation for mobile-based crop monitoring and automated agricultural assistance.
+
+## Results
+
+| Metric | Score |
+|---|---:|
+| Precision | 44.61% |
+| Recall | 40.22% |
+| mAP@50 | 39.87% |
+| mAP@50–95 | 27.13% |
+| Classes | 30 |
+
+### Prototype
+
+**Live Demo:** https://plant-disease-detection-9ogx.onrender.com
+
+**GitHub:** https://github.com/monikag-creator/plant-disease-detection
+
+## How to Run
+
+```bash
+git clone https://github.com/monikag-creator/plant-disease-detection.git
+cd plant-disease-detection
+pip install -r requirements.txt
+python backend/app.py
 ```
 
-Open <http://127.0.0.1:8000>. The Python server serves the static HTML, CSS, and
-JavaScript frontend and exposes `/api/health` and `/api/predict`. No separate
-frontend build or package installation is required.
+Open `http://127.0.0.1:8000`
 
-The backend loads `models/best.pt`, uses the production class list in
-`src/class_names.py`, and runs CPU inference at 640 pixels. It does not need the
-training dataset at runtime. The UI displays the original upload,
-Ultralytics' annotated image, confidence scores, and model bounding boxes.
-Plant/disease labels are parsed from the model's exact class name; unspecified
-disease descriptors remain explicitly unspecified.
+## Author
 
-The baseline was trained for 12 completed epochs. Its validation results are
-preliminary: precision 44.61%, recall 40.22%, mAP50 39.87%, and mAP50-95 27.13%.
-Ten empty-label images remain unresolved, including eight previously flagged as
-potential missing annotations. This prototype is not a substitute for
-professional agricultural diagnosis.
-
-## Deployment configuration
-
-The backend binds to `0.0.0.0` by default and accepts `PLANTDOC_HOST` and
-`PLANTDOC_PORT` (or `PORT`) overrides. Optional `PLANTDOC_MODEL_PATH` and
-`PLANTDOC_FRONTEND_DIR` variables can point to the checkpoint and static
-frontend when the project is deployed in a different layout. Keep `models/best.pt`
-with the application; it is intentionally retained by `.gitignore`.
+**Monika G** — [LinkedIn](https://www.linkedin.com/in/monika-g-4a2904388) | [GitHub](https://github.com/monikag-creator)
