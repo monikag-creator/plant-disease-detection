@@ -1,0 +1,190 @@
+"""Small local HTTP backend serving PlantDoc AI and real YOLO inference."""
+from __future__ import annotations
+
+import base64
+import io
+import json
+import logging
+import os
+import sys
+import threading
+from email import policy
+from email.parser import BytesParser
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from urllib.parse import urlparse
+
+from PIL import Image, UnidentifiedImageError
+from ultralytics import YOLO
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from src.class_parser import parse_class_name
+from src.class_names import CLASS_NAMES
+
+
+FRONTEND = Path(os.environ.get("PLANTDOC_FRONTEND_DIR", ROOT / "frontend")).expanduser().resolve()
+WEIGHTS = Path(os.environ.get("PLANTDOC_MODEL_PATH", ROOT / "models" / "best.pt")).expanduser().resolve()
+MAX_UPLOAD_BYTES = 12 * 1024 * 1024
+IMAGE_SIZE = 640
+LOG = logging.getLogger("plantdoc")
+
+
+MODEL: YOLO | None = None
+MODEL_LOCK = threading.Lock()
+
+
+def image_data_url(image: Image.Image) -> str:
+    buf = io.BytesIO()
+    image.convert("RGB").save(buf, format="JPEG", quality=92, optimize=True)
+    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def annotated_data_url(bgr_image) -> str:
+    # Ultralytics plot() returns BGR pixels. Pillow encodes RGB.
+    import cv2
+
+    ok, encoded = cv2.imencode(".jpg", bgr_image, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
+    if not ok:
+        raise RuntimeError("Could not encode annotated image")
+    return "data:image/jpeg;base64," + base64.b64encode(encoded.tobytes()).decode("ascii")
+
+
+def parse_upload(body: bytes, content_type: str) -> tuple[str, bytes]:
+    message = BytesParser(policy=policy.default).parsebytes(
+        b"Content-Type: " + content_type.encode("ascii", "replace") + b"\r\nMIME-Version: 1.0\r\n\r\n" + body
+    )
+    if not message.is_multipart():
+        raise ValueError("Upload must use multipart form data")
+    for part in message.iter_parts():
+        if part.get_param("name", header="content-disposition") == "image":
+            data = part.get_payload(decode=True) or b""
+            filename = Path(part.get_filename() or "plant-image").name
+            return filename, data
+    raise ValueError("No image file was supplied")
+
+
+def predict(filename: str, raw: bytes) -> dict:
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise ValueError("Image must be 12 MB or smaller")
+    try:
+        with Image.open(io.BytesIO(raw)) as im:
+            im.verify()
+        with Image.open(io.BytesIO(raw)) as im:
+            original = im.convert("RGB")
+    except (UnidentifiedImageError, OSError) as exc:
+        raise ValueError("Please upload a valid JPG, PNG, or WebP image") from exc
+
+    suffix = Path(filename).suffix.lower()
+    if suffix not in {".jpg", ".jpeg", ".png", ".webp", ".bmp"}:
+        suffix = ".jpg"
+    with NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+        tmp.write(raw)
+        temp_path = Path(tmp.name)
+    try:
+        assert MODEL is not None
+        with MODEL_LOCK:
+            results = MODEL.predict(
+                source=str(temp_path), imgsz=IMAGE_SIZE, device="cpu", save=False, verbose=False
+            )
+        result = results[0]
+        detections = []
+        if result.boxes is not None:
+            coordinates = result.boxes.xyxy.cpu().tolist()
+            confidences = result.boxes.conf.cpu().tolist()
+            classes = result.boxes.cls.cpu().tolist()
+            for class_id, confidence, xyxy in zip(classes, confidences, coordinates):
+                class_index = int(class_id)
+                class_name = CLASS_NAMES[class_index]
+                parsed = parse_class_name(class_name)
+                detections.append({
+                    "class_id": class_index,
+                    "class_name": class_name,
+                    "plant_name": parsed["plant"],
+                    "disease_name": parsed["disease"],
+                    "confidence": float(confidence),
+                    "bbox": {"x1": float(xyxy[0]), "y1": float(xyxy[1]), "x2": float(xyxy[2]), "y2": float(xyxy[3])},
+                })
+        return {
+            "filename": filename,
+            "image": {"width": original.width, "height": original.height},
+            "original_image": image_data_url(original),
+            "annotated_image": annotated_data_url(result.plot()),
+            "detections": detections,
+            "model": "YOLO26n",
+            "inference_device": "CPU",
+            "image_size": IMAGE_SIZE,
+        }
+    finally:
+        temp_path.unlink(missing_ok=True)
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(FRONTEND), **kwargs)
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
+    def do_GET(self):
+        if urlparse(self.path).path == "/api/health":
+            payload = {"status": "ok", "model": "YOLO26n", "classes": len(CLASS_NAMES)}
+            self._json(200, payload)
+            return
+        if urlparse(self.path).path == "/":
+            self.path = "/index.html"
+        super().do_GET()
+
+    def do_POST(self):
+        if urlparse(self.path).path != "/api/predict":
+            self._json(404, {"error": "Route not found"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length <= 0 or length > MAX_UPLOAD_BYTES + 1024 * 1024:
+                raise ValueError("Image must be 12 MB or smaller")
+            filename, raw = parse_upload(self.rfile.read(length), self.headers.get("Content-Type", ""))
+            self._json(200, predict(filename, raw))
+        except ValueError as exc:
+            self._json(400, {"error": str(exc)})
+        except Exception:
+            LOG.exception("Inference request failed")
+            self._json(500, {"error": "Inference failed. Check the backend log for details."})
+
+    def _json(self, status: int, payload: dict):
+        data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, format, *args):
+        LOG.info("%s - %s", self.address_string(), format % args)
+
+
+def main() -> None:
+    global MODEL
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    if not WEIGHTS.is_file():
+        raise FileNotFoundError(f"Trained checkpoint not found: {WEIGHTS}")
+    if not FRONTEND.is_dir():
+        raise FileNotFoundError(f"Frontend directory not found: {FRONTEND}")
+    LOG.info("Loading trained checkpoint %s", WEIGHTS)
+    MODEL = YOLO(str(WEIGHTS))
+    host = os.environ.get("PLANTDOC_HOST", "0.0.0.0")
+    port = int(os.environ.get("PLANTDOC_PORT", os.environ.get("PORT", "8000")))
+    server = ThreadingHTTPServer((host, port), Handler)
+    LOG.info("PlantDoc AI ready at http://%s:%d", host, port)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        LOG.info("Stopping PlantDoc AI")
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

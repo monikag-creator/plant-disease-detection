@@ -1,0 +1,48 @@
+# Source dataset is private/local and must never be committed.
+/dataset/
+
+# Virtual environments and Python bytecode.
+.venv/
+venv/
+env/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+
+# Local logs, runtime state, and caches.
+/logs/
+*.log
+*.cache
+.cache/
+**/.cache/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ultralytics/
+
+# Generated EDA artifacts; keep the EDA scripts and README source files.
+/eda/plots/
+/eda/samples/
+/eda/reports/
+
+# Local training, validation, and prediction outputs.
+/outputs/
+/runs/
+/wandb/
+/training/runs/
+
+# Checkpoints are local/generated except for the production checkpoint below.
+**/*.pt
+!models/best.pt
+
+# Temporary/editor files.
+*.tmp
+*.temp
+*.swp
+*.swo
+*.bak
+*~
+Thumbs.db
+desktop.ini
+.DS_Store

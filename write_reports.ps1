@@ -1,0 +1,61 @@
+$ErrorActionPreference='Stop'
+$root=(Get-Location).Path
+$dataset=Join-Path $root 'dataset'
+$rareClasses=@(Import-Csv eda\reports\class_distribution.csv | Group-Object ClassId | ForEach-Object {
+  $g=$_.Group
+  [pscustomobject]@{ClassId=[int]$g[0].ClassId;Class=$g[0].ClassName;AnnotationCount=(@($g|Measure-Object Annotations -Sum).Sum);ImageCount=(@($g|Measure-Object ImagesWithClass -Sum).Sum)}
+} | Sort-Object AnnotationCount,ClassId)
+$rareFiles=@{
+  11='train/images/image_0006.jpg; train/images/image_0067.jpg; train/images/image_0154.jpg'
+  16='train/images/image_0891.jpg'
+  27='train/images/image_0828.jpg; train/images/image_1078.jpg'
+}
+$rareRows=foreach($r in $rareClasses){
+  $assess=if($r.AnnotationCount -lt 10){'CRITICAL: fewer than 10 annotations; no valid/test representation; class absent from valid/test.'}elseif($r.AnnotationCount -lt 20){'SEVERE: fewer than 20 annotations; present in train only; validation and test cannot measure this class.'}elseif($r.AnnotationCount -lt 100){'Low representation; monitor per-class recall.'}else{'Moderate to strong count; usable, though counts vary substantially.'}
+  [pscustomobject]@{Class=$r.Class;AnnotationCount=$r.AnnotationCount;ImageCount=$r.ImageCount;ImageFiles=$(if($rareFiles.ContainsKey($r.ClassId)){$rareFiles[$r.ClassId]}else{''});Assessment=$assess}
+}
+$rareRows|Export-Csv eda\reports\RARE_CLASSES_REVIEW.csv -NoTypeInformation -Encoding UTF8
+$emptyAssess=@{
+ 'image_0173.jpg'=@('Possible missing annotation','Leaves and multiple visible berries/fruit-like objects; target status uncertain. Confirm whether healthy leaves or fruit are in scope.')
+ 'image_0391.jpg'=@('Possible missing annotation','Hand-held grape-like leaves show visible discoloration/lesions; likely target foliage.')
+ 'image_0493.jpg'=@('Possible missing annotation','Close-up leaf has extensive dark, lesion-like patches; likely target disease tissue.')
+ 'image_0944.jpg'=@('Possible missing annotation','Distinct white powdery coating on leaves is visible; likely disease target.')
+ 'image_1556.jpg'=@('Possible missing annotation','Several leaves show conspicuous white coating/discoloration consistent with a target symptom.')
+ 'image_1601.jpg'=@('Possible missing annotation','Isolated leaf shows conspicuous powdery white patches; likely target symptom.')
+ 'image_1620.jpg'=@('Legitimate negative likely','Dense foliage appears healthy; no clear disease symptom or discrete target region visible.')
+ 'image_1622.jpg'=@('Legitimate negative likely','Botanical illustration with no visible disease symptoms; not a typical diseased-leaf photo.')
+ 'image_1829.jpg'=@('Possible missing annotation','Hand-held tomato-like leaves show mottling/curling; a disease target is plausible.')
+ 'squashsilver2_JPG_jpg.rf.02bdb1c8a5c8bdf6f689f2fda33af990.jpg'=@('Legitimate negative likely','Leaf silvering appears broadly uniform/variegated; no clear powdery mildew lesions. Filename suggests silver-leaf example.')
+}
+$emptyRows=foreach($q in (Import-Csv eda\reports\data_quality_report.csv|Where-Object Check -eq 'Empty label file')){
+  $base=[IO.Path]::GetFileNameWithoutExtension($q.File);$imgName="$base.jpg";if($base -like 'squashsilver2*'){$imgName=[IO.Path]::GetFileName(([IO.Path]::ChangeExtension(($q.File -replace '\\labels\\','\images\'),'.jpg')))}
+  $a=$emptyAssess[$imgName];[pscustomobject]@{Split=$q.Split;Image=(Join-Path $dataset "$($q.Split)\images\$imgName");Label=$q.File;Assessment=$a[0];VisualFinding=$a[1];Recommendation=$(if($a[0] -like 'Possible*'){'Review and annotate if confirmed; do not use as an unlabeled negative meanwhile.'}else{'Safe to retain as an empty-label negative if dataset scope confirms.'})}
+}
+$emptyRows|Export-Csv eda\reports\EMPTY_LABEL_REVIEW.csv -NoTypeInformation -Encoding UTF8
+$outRows=@(
+ [pscustomobject]@{Type='Object count';Split='train';Image='dataset/train/images/image_0179.jpg';Feature='42 annotations';Value='42';Assessment='Boxes trace distinct leaves in a dense canopy; overlap and density are expected. No obvious gross coordinate or class error.';Recommendation='Normal high-count scene; retain.'},
+ [pscustomobject]@{Type='Smallest box';Split='train';Image='dataset/train/images/image_0619.jpg';Feature='Area';Value='minimum among readable labels; tiny leaf-region boxes';Assessment='Boxes are small but fall on visible leaves in a collage; some are near visual resolution limit.';Recommendation='Review only if low-resolution targets impair training; no clear annotation error.'},
+ [pscustomobject]@{Type='Largest box';Split='train';Image='dataset/train/images/image_0057.jpg';Feature='Area';Value='0.99818 normalized';Assessment='Near-full-frame box follows a close-up leaf that fills the image; plausible annotation.';Recommendation='Normal close-up crop; retain.'},
+ [pscustomobject]@{Type='Extreme aspect ratio';Split='train';Image='dataset/train/images/image_0038.jpg';Feature='Width/height';Value='20.5534';Assessment='Long narrow box follows elongated corn foliage in a stylized image; unusual but geometrically plausible.';Recommendation='Review only if the class/object definition expects an entire leaf rather than leaf section.'},
+ [pscustomobject]@{Type='Unusual box position';Split='train';Image='dataset/train/images/image_0483.jpg';Feature='Touches image edge';Value='edge crossing/crop';Assessment='Large box extends to the frame boundary around a close-up leaf; target is visibly cropped by source image.';Recommendation='Normal crop-boundary case; retain.'}
+)
+$outRows|Export-Csv eda\reports\OUTLIER_REVIEW.csv -NoTypeInformation -Encoding UTF8
+$md=[System.Collections.Generic.List[string]]::new()
+$md.Add('# Final EDA Review');$md.Add('')
+$md.Add('Read-only final review. Dataset files were not modified, deleted, renamed, duplicated, or rebalanced. No YOLO training was run. Visual conclusions are based on the checked samples and existing EDA reports; five label files were inaccessible to a fresh scan in this session, so the published EDA reports remain the authoritative totals.')
+$md.Add('');$md.Add('## 1. Dataset Status');$md.Add('')
+$md.Add('- 2,218 images and 2,218 corresponding label files: train 1,583; valid 396; test 239.');$md.Add('- 30 classes; 7,550 annotations (train 5,641; valid 1,455; test 454).');$md.Add('- 10 empty label files; no missing label files, corrupt images, invalid annotations, or malformed rows reported.');$md.Add('- All images are 416×416. EDA reports 9 duplicate label copies in one group; these are identical empty labels.');$md.Add('- `dataset/data.yaml` declares `nc: 30` and train/valid/test paths consistent with the folder layout.');$md.Add('')
+$md.Add('## 2. Rare Classes');$md.Add('');$md.Add('Counts combine the three splits. Fewer than 10: **Tomato two spotted spider mites leaf (2)**. Fewer than 20: also **Potato leaf early blight (11)** and **Soybean leaf (15)**.')
+$md.Add('');$md.Add('| Class | Annotation Count | Image Count | Assessment |');$md.Add('|---|---:|---:|---|')
+foreach($r in $rareRows){$md.Add("| $($r.Class) | $($r.AnnotationCount) | $($r.ImageCount) | $($r.Assessment) |")}
+$md.Add('');$md.Add('Exact image files for all classes below 20 annotations:');$md.Add('');$md.Add('- Potato leaf early blight (11): `train/images/image_0006.jpg`, `image_0067.jpg`, `image_0154.jpg`.');$md.Add('- Soybean leaf (15): `train/images/image_0891.jpg`.');$md.Add('- Tomato two spotted spider mites leaf (2): `train/images/image_0828.jpg`, `image_1078.jpg`.');$md.Add('Annotated examples are in `eda/samples/final_review/RARE_*.jpg`.')
+$md.Add('');$md.Add('## 3. Empty Labels');$md.Add('');$md.Add('All ten empty-label images were visually inspected. `Possible missing annotation` means a target symptom/leaf is sufficiently visible to warrant human confirmation; no file was changed.')
+$md.Add('');$md.Add('| Image | Assessment | Recommendation |');$md.Add('|---|---|---|')
+foreach($e in $emptyRows){$imgName=[IO.Path]::GetFileName($e.Image);$md.Add('| `'+$imgName+'` | '+$e.Assessment+': '+$e.VisualFinding+' | '+$e.Recommendation+' |')}
+$md.Add('');$md.Add('Annotated image-only review copies are in `eda/samples/final_review/EMPTY_*.jpg` (there are no boxes because source labels are empty).')
+$md.Add('');$md.Add('## 4. Extreme Object Counts');$md.Add('');$md.Add('The 42-object image is `train/images/image_0179.jpg`. The visualization shows a dense tomato canopy with boxes placed on visible leaves. It is a legitimate high-count scene; the count is not itself a data error. Review targets individually only if the training objective requires non-overlapping whole-leaf instances. See `42_OBJECTS_image_0179.jpg`.')
+$md.Add('');$md.Add('## 5. Bounding Box Outliers');$md.Add('');$md.Add('Reviewed representative examples:');$md.Add('');$md.Add('- **Small:** `image_0619.jpg`; several small boxes still land on visible leaf regions in a montage. Low pixel support may make these hard examples, but no definite misplaced target was seen.');$md.Add('- **Large:** `image_0057.jpg`; a near-full-image box matches the close-up leaf crop.');$md.Add('- **Aspect ratio:** `image_0038.jpg`; an elongated box follows narrow corn foliage. Unusual, plausible geometry.');$md.Add('- **Position:** `image_0483.jpg`; box reaches the image edge around a cropped leaf, a normal crop-boundary case.');$md.Add('These are statistical extremes, not evidence of error by themselves. Images are annotated in `eda/samples/final_review/EXTREME_*.jpg`; machine-readable summary: `OUTLIER_REVIEW.csv`.')
+$md.Add('');$md.Add('## 6. Class Imbalance');$md.Add('');$md.Add('Counts range from 2 to 740 annotations (370:1); the mean is 251.67. Blueberry leaf (705) and Tomato leaf (740) are strong; Strawberry leaf (390), Raspberry leaf (427), and Peach leaf (530) are also well represented. Most remaining classes have 100–300 annotations, generally workable though per-class recall may vary. Corn Gray leaf spot (71) is low. Potato leaf early blight (11), Soybean leaf (15), and especially Tomato two spotted spider mites leaf (2) are severely underrepresented. The latter three appear only in train, so validation/test cannot measure their performance.');$md.Add('YOLO is likely to learn frequent classes better and miss rare classes; class-wise precision/recall should be inspected. With only two examples for one class, model behavior for that class will be unreliable. Do not rebalance until annotation integrity and the desired class scope are confirmed.')
+$md.Add('');$md.Add('## 7. Final Decision');$md.Add('');$md.Add('- **MUST FIX BEFORE TRAINING:** confirm and correct the likely missing annotations in `image_0391.jpg`, `image_0493.jpg`, `image_0944.jpg`, `image_1556.jpg`, `image_1601.jpg`, and `image_1829.jpg`; several show visible leaf lesions or powdery symptoms while their labels are empty. Confirm `image_0173.jpg` because it contains visible foliage and fruit-like objects. Only annotate targets that meet the project label definition.');$md.Add('- **REVIEW BUT NOT BLOCKING:** investigate the three under-20 classes and whether additional correctly labeled data can be sourced; verify per-class validation/test coverage. Corn Gray leaf spot has only 71 annotations.');$md.Add('- **NORMAL DATASET CHARACTERISTIC:** dense 42-object canopy, close-up full-frame boxes, elongated leaf boxes, and cropped-at-edge targets.');$md.Add('- **SAFE TO LEAVE:** retain `image_1620.jpg`, `image_1622.jpg`, and `squashsilver2_JPG_jpg.rf.02bdb1c8a5c8bdf6f689f2fda33af990.jpg` as empty-label negatives if the annotation scope is confirmed; do not delete empty labels solely because they are empty.');$md.Add('- **REVIEW BUT NOT BLOCKING:** check for any inaccessible label-file read errors before relying on a fresh independent recount; existing EDA integrity totals report no invalid rows.');$md.Add('')
+$md.Add('## 8. Training Readiness');$md.Add('');$md.Add('**NOT READY — FIX THESE ITEMS FIRST**');$md.Add('');$md.Add('The dataset is structurally loadable by YOLO, but likely missing target annotations in several empty-label images would teach false negatives. Confirm and repair those labels before training. Rare-class scarcity is a major limitation but not a structural blocker; document it and evaluate per-class performance.')
+[IO.File]::WriteAllLines('eda\reports\FINAL_REVIEW.md',$md)

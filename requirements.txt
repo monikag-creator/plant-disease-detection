@@ -1,0 +1,8 @@
+# Current Ultralytics YOLO26 package and CPU-only PyTorch wheels for this CPU-only setup.
+--extra-index-url https://download.pytorch.org/whl/cpu
+ultralytics==8.4.218
+torch==2.14.0+cpu
+torchvision==0.29.0+cpu
+Pillow>=10.4,<13
+PyYAML>=6.0.2,<7
+opencv-python>=4.8

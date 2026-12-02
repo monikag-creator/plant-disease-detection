@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f7faf6" />
+    <meta name="description" content="Upload a plant image for real YOLO26n leaf detection." />
+    <title>PlantDoc AI · Plant health, made clearer</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="#top" aria-label="PlantDoc AI home">
+        <span class="brand-symbol" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M25.8 5.8C16.3 6 8.2 10.2 7.8 17.4c-.2 4.1 2.8 6.7 6.2 6.2 6.6-1 10.5-8.2 11.8-17.8Z"/><path d="M5.5 27c3-6.5 7.7-11.6 15.3-15.9"/></svg></span>
+        <span class="brand-name">PlantDoc <span>AI</span></span>
+      </a>
+      <nav class="desktop-nav" aria-label="Main navigation"><a href="#analyzer">Analyzer</a><a href="#about">About the model</a></nav>
+      <div class="header-actions">
+        <span class="local-status"><i></i> Local inference</span>
+        <button class="theme-toggle" id="themeToggle" type="button" aria-label="Switch to dark mode" title="Toggle color theme"><svg class="sun-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg><svg class="moon-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 15A8.5 8.5 0 0 1 9 3.5 8.7 8.7 0 1 0 20.5 15Z"/></svg></button>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="hero">
+        <div class="hero-inner">
+          <div class="hero-copy">
+            <span class="eyebrow"><i></i> PLANT HEALTH, IN FOCUS</span>
+            <h1>A clearer view<br />of <span>plant health.</span></h1>
+            <p>Upload a leaf photo. Let computer vision look for visible signs of disease.</p>
+            <a class="button button-primary" href="#analyzer">Try it now <span aria-hidden="true">↘</span></a>
+            <div class="hero-meta"><span class="meta-leaf">✳</span><span>PlantDoc research model</span><b></b><span>30 visual classes</span></div>
+          </div>
+          <div class="hero-visual" aria-hidden="true">
+            <div class="visual-halo"></div>
+            <svg class="hero-plant" viewBox="0 0 440 390">
+              <path class="stem" d="M217 345c7-68 9-135 26-208"/>
+              <path class="leaf leaf-a" d="M239 187C205 114 122 105 72 129c19 78 91 108 167 74Z"/>
+              <path class="leaf-vein" d="M83 138c47 20 94 42 153 64m-91-42-14 39m55-22-3 36"/>
+              <path class="leaf leaf-b" d="M243 155C259 85 330 53 390 67c-2 75-55 119-151 105Z"/>
+              <path class="leaf-vein" d="M378 77c-47 20-89 46-132 78m81-52 4 34m-43-12-10 37"/>
+              <path class="leaf leaf-c" d="M239 278c-26-51-84-67-126-50 16 55 67 79 124 67Z"/>
+              <path class="leaf-vein" d="m124 235 112 50m-66-29-8 27m44-10-3 27"/>
+              <path class="leaf leaf-d" d="M247 251c13-47 62-70 107-57-7 52-47 78-108 70Z"/>
+              <path class="leaf-vein" d="m342 204-94 54m59-34 5 27m-38-7 1 25"/>
+              <path class="soil-line" d="M118 346h210"/>
+              <circle class="scan-dot dot-a" cx="318" cy="113" r="4"/><circle class="scan-dot dot-b" cx="137" cy="165" r="4"/>
+              <path class="scan-corner" d="M306 89V76h19M149 189v13h-19"/>
+            </svg>
+            <div class="visual-tag"><span class="tag-pulse"></span><span>MODEL READY</span><strong>YOLO26n</strong></div>
+            <div class="visual-caption"><span>01</span><i></i> LEAF PATTERN ANALYSIS</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="analyzer-section" id="analyzer">
+        <div class="section-heading">
+          <div><span class="eyebrow section-eyebrow">THE ANALYZER</span><h2>Start with a leaf.</h2></div>
+          <p>Choose an image or capture one now.<br />Your image is processed by the local model.</p>
+        </div>
+
+        <div class="analyzer-card">
+          <div class="card-topline"><div class="card-title"><span class="step-mark">01</span><div><strong>Analyze an image</strong><small>Upload or capture a clear leaf photo</small></div></div><span class="size-note">JPG, PNG, WEBP <i>·</i> MAX 12 MB</span></div>
+
+          <div class="tabs" role="tablist" aria-label="Image source">
+            <button class="tab active" id="uploadTab" role="tab" aria-selected="true" aria-controls="uploadPanel" data-panel="uploadPanel" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3m0 0L6.5 6.5M10 3l3.5 3.5M4 12v4a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-4"/></svg>Upload image</button>
+            <button class="tab" id="cameraTab" role="tab" aria-selected="false" aria-controls="cameraPanel" data-panel="cameraPanel" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6.5h3l1.2-2h5.6l1.2 2h3v9H3v-9Z"/><circle cx="10" cy="11" r="2.8"/></svg>Live camera</button>
+          </div>
+
+          <div class="tab-panel" id="uploadPanel" role="tabpanel" aria-labelledby="uploadTab">
+            <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp,image/bmp" capture="environment" hidden />
+            <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Choose a plant image or drop an image here">
+              <span class="upload-symbol"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 21V6m0 0-5 5m5-5 5 5M6 20v6h20v-6"/></svg></span>
+              <strong>Drop your plant image here</strong>
+              <span class="drop-hint">or <button id="chooseButton" class="inline-link" type="button">browse files</button></span>
+              <small>For a sharper read, keep the leaf well lit and in focus.</small>
+            </div>
+            <div class="preview-card" id="previewCard" hidden>
+              <div class="preview-photo"><img id="previewImage" alt="Preview of the selected plant image" /></div>
+              <div class="preview-info"><span class="ready-label"><i></i> IMAGE READY</span><strong id="fileName"></strong><span id="fileSize"></span></div>
+              <button class="remove-button" id="removeButton" type="button" aria-label="Remove selected image">×</button>
+            </div>
+          </div>
+
+          <div class="tab-panel camera-panel" id="cameraPanel" role="tabpanel" aria-labelledby="cameraTab" hidden>
+            <div class="camera-frame" id="cameraFrame"><video id="cameraVideo" playsinline muted aria-label="Live camera preview"></video><img id="cameraCapturedPreview" alt="Captured plant image preview" hidden /><div class="camera-placeholder" id="cameraPlaceholder"><span class="camera-icon"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 9h6l2-3h8l2 3h6v17H4V9Z"/><circle cx="16" cy="17" r="5"/></svg></span><strong>Ready when you are</strong><span>Allow camera access to capture a leaf.</span></div><canvas id="captureCanvas" hidden></canvas></div>
+            <div class="camera-actions"><button class="button button-secondary" id="startCameraButton" type="button">Start camera</button><button class="button button-secondary" id="captureButton" type="button" disabled>Capture image</button><button class="camera-stop" id="stopCameraButton" type="button" hidden>Turn camera off</button></div>
+          </div>
+
+          <div class="selection-summary" id="selectionSummary" hidden><span><i></i> Ready to analyze</span><strong id="selectedSourceName"></strong></div>
+          <div class="card-bottom"><p class="privacy-note"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5 16 5v4c0 4.3-2.6 7.1-6 8.5C6.6 16.1 4 13.3 4 9.5v-4l6-2.5Z"/><path d="m7.4 10 1.7 1.7 3.6-3.6"/></svg>Private by design <span>·</span> processed on this device</p><button class="button button-primary analyze-button" id="analyzeButton" type="button" disabled>Analyze plant <span aria-hidden="true">→</span></button></div>
+          <div class="loading-state" id="loadingState" role="status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span><div><strong>Reading leaf patterns…</strong><small>Running YOLO detection on your image</small></div></div>
+          <div class="error-message" id="errorMessage" role="alert" hidden></div>
+        </div>
+
+        <section class="results-section" id="results" aria-live="polite" hidden>
+          <div class="results-heading"><div><span class="eyebrow section-eyebrow">MODEL RESULTS</span><h2>Here’s what we found.</h2></div><button class="text-action" id="analyzeAnother" type="button">New analysis <span>↗</span></button></div>
+          <div class="results-grid">
+            <article class="image-card">
+              <div class="result-card-header"><div><span class="card-kicker">ANNOTATED IMAGE</span><strong id="resultFilename"></strong></div><div class="image-switch" role="group" aria-label="Image display"><button class="image-view active" data-view="annotated" type="button">Detected</button><button class="image-view" data-view="original" type="button">Original</button></div></div>
+              <div class="result-image-wrap"><img id="resultImage" alt="YOLO annotated plant image" /></div>
+              <div class="image-caption"><span><i class="bbox-key"></i>Detection bounding box</span><span>Coordinates in image pixels</span></div>
+            </article>
+            <div class="insights-column">
+              <article class="detection-summary"><div class="summary-head"><div><span class="card-kicker">DETECTIONS</span><h3 id="detectionCount">0 objects</h3></div><span class="result-health" id="healthBadge">—</span></div><div id="detectionList" class="detection-list"></div><div class="no-detection" id="noDetection" hidden><span class="no-detection-icon">⌕</span><strong>No plant detected this time</strong><p>Try a closer image with a single leaf, natural light, and less background.</p></div><p class="result-note">A model class is an estimate from image features, not a confirmed diagnosis.</p></article>
+              <article class="tips-card" id="tipsCard"><div class="tips-heading"><span class="tips-icon">✳</span><div><span class="card-kicker">A CLOSER LOOK</span><h3 id="tipsTitle">About this class</h3></div></div><p id="tipsDescription">Model observations will appear here after analysis.</p><div class="tip-divider"></div><span class="tip-label">PRACTICAL NEXT STEPS</span><ul><li>Check nearby leaves for similar visible signs.</li><li>Keep foliage dry and clean pruning tools between plants.</li><li>Confirm suspected disease with a local plant-health expert before treatment.</li></ul></article>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <section class="about-section" id="about"><div class="about-inner"><div class="about-heading"><span class="eyebrow section-eyebrow">ABOUT PLANTDOC AI</span><h2>A research model,<br /><span>made approachable.</span></h2><p>A small, local demo that turns a leaf image into model detections. Built on PlantDoc for research and portfolio exploration.</p></div><div class="model-facts"><div class="fact-card"><span class="fact-icon">◉</span><small>MODEL</small><strong>YOLO26n</strong></div><div class="fact-card"><span class="fact-icon">▧</span><small>DATASET</small><strong>PlantDoc</strong></div><div class="fact-card"><span class="fact-icon">⌗</span><small>IMAGE SIZE</small><strong>640 × 640</strong></div><div class="fact-card"><span class="fact-icon">⌁</span><small>RUNTIME</small><strong>CPU · Local</strong></div></div><p class="disclaimer">Research and demonstration only. This prototype is not a substitute for professional agricultural diagnosis.</p></div></section>
+    </main>
+
+    <footer class="site-footer"><a class="brand footer-brand" href="#top"><span class="brand-symbol" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M25.8 5.8C16.3 6 8.2 10.2 7.8 17.4c-.2 4.1 2.8 6.7 6.2 6.2 6.6-1 10.5-8.2 11.8-17.8Z"/><path d="M5.5 27c3-6.5 7.7-11.6 15.3-15.9"/></svg></span><span class="brand-name">PlantDoc <span>AI</span></span></a><span class="footer-copy">YOLO26n <i>·</i> PlantDoc <i>·</i> 30 classes</span><a class="github-link" href="https://github.com/" target="_blank" rel="noreferrer">GitHub <span aria-hidden="true">↗</span></a></footer>
+  </body>
+</html>
