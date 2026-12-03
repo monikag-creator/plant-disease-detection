@@ -5,6 +5,7 @@
 .venv/
 venv/
 env/
+.local-https/
 __pycache__/
 **/__pycache__/
 *.py[cod]
@@ -46,3 +47,5 @@ __pycache__/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+frontend/app.js.backup

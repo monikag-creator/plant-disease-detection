@@ -6,6 +6,8 @@ import io
 import json
 import logging
 import os
+import socket
+import ssl
 import sys
 import threading
 from email import policy
@@ -33,6 +35,17 @@ LOG = logging.getLogger("plantdoc")
 
 MODEL: YOLO | None = None
 MODEL_LOCK = threading.Lock()
+
+
+class PlantDocHTTPServer(ThreadingHTTPServer):
+    """Avoid multiple Windows processes silently sharing the same listener."""
+
+    allow_reuse_address = False
+
+    def server_bind(self):
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 
 def image_data_url(image: Image.Image) -> str:
@@ -65,7 +78,7 @@ def parse_upload(body: bytes, content_type: str) -> tuple[str, bytes]:
     raise ValueError("No image file was supplied")
 
 
-def predict(filename: str, raw: bytes) -> dict:
+def predict(filename: str, raw: bytes, *, include_images: bool = True) -> dict:
     if len(raw) > MAX_UPLOAD_BYTES:
         raise ValueError("Image must be 12 MB or smaller")
     try:
@@ -98,24 +111,29 @@ def predict(filename: str, raw: bytes) -> dict:
                 class_index = int(class_id)
                 class_name = CLASS_NAMES[class_index]
                 parsed = parse_class_name(class_name)
+                bbox = {"x1": float(xyxy[0]), "y1": float(xyxy[1]), "x2": float(xyxy[2]), "y2": float(xyxy[3])}
                 detections.append({
                     "class_id": class_index,
                     "class_name": class_name,
                     "plant_name": parsed["plant"],
                     "disease_name": parsed["disease"],
                     "confidence": float(confidence),
-                    "bbox": {"x1": float(xyxy[0]), "y1": float(xyxy[1]), "x2": float(xyxy[2]), "y2": float(xyxy[3])},
+                    "bbox": bbox,
+                    # Flat coordinates make the compact live-camera response easy to consume.
+                    **bbox,
                 })
-        return {
+        response = {
             "filename": filename,
             "image": {"width": original.width, "height": original.height},
-            "original_image": image_data_url(original),
-            "annotated_image": annotated_data_url(result.plot()),
             "detections": detections,
             "model": "YOLO26n",
             "inference_device": "CPU",
             "image_size": IMAGE_SIZE,
         }
+        if include_images:
+            response["original_image"] = image_data_url(original)
+            response["annotated_image"] = annotated_data_url(result.plot())
+        return response
     finally:
         temp_path.unlink(missing_ok=True)
 
@@ -146,7 +164,8 @@ class Handler(SimpleHTTPRequestHandler):
             if length <= 0 or length > MAX_UPLOAD_BYTES + 1024 * 1024:
                 raise ValueError("Image must be 12 MB or smaller")
             filename, raw = parse_upload(self.rfile.read(length), self.headers.get("Content-Type", ""))
-            self._json(200, predict(filename, raw))
+            compact_live_response = self.headers.get("X-PlantDoc-Mode", "").casefold() == "live"
+            self._json(200, predict(filename, raw, include_images=not compact_live_response))
         except ValueError as exc:
             self._json(400, {"error": str(exc)})
         except Exception:
@@ -159,7 +178,11 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            # A live camera may be turned off while an inference is in progress.
+            LOG.debug("Client disconnected before the response was written")
 
     def log_message(self, format, *args):
         LOG.info("%s - %s", self.address_string(), format % args)
@@ -176,8 +199,20 @@ def main() -> None:
     MODEL = YOLO(str(WEIGHTS))
     host = os.environ.get("PLANTDOC_HOST", "0.0.0.0")
     port = int(os.environ.get("PLANTDOC_PORT", os.environ.get("PORT", "8000")))
-    server = ThreadingHTTPServer((host, port), Handler)
-    LOG.info("PlantDoc AI ready at http://%s:%d", host, port)
+    server = PlantDocHTTPServer((host, port), Handler)
+    tls_cert = os.environ.get("PLANTDOC_TLS_CERT")
+    tls_key = os.environ.get("PLANTDOC_TLS_KEY")
+    if bool(tls_cert) != bool(tls_key):
+        server.server_close()
+        raise ValueError("Set both PLANTDOC_TLS_CERT and PLANTDOC_TLS_KEY to enable HTTPS")
+    scheme = "http"
+    if tls_cert and tls_key:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context.load_cert_chain(certfile=tls_cert, keyfile=tls_key)
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        scheme = "https"
+    LOG.info("PlantDoc AI ready at %s://%s:%d", scheme, host, port)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
