@@ -20,7 +20,7 @@
       </a>
       <nav class="desktop-nav" aria-label="Main navigation"><a href="#analyzer">Analyzer</a><a href="#about">About the model</a></nav>
       <div class="header-actions">
-        <span class="local-status"><i></i> Local inference</span>
+        <span class="local-status"><i></i> Live demo</span>
         <button class="theme-toggle" id="themeToggle" type="button" aria-label="Switch to dark mode" title="Toggle color theme"><svg class="sun-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg><svg class="moon-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 15A8.5 8.5 0 0 1 9 3.5 8.7 8.7 0 1 0 20.5 15Z"/></svg></button>
       </div>
     </header>
@@ -60,7 +60,7 @@
       <section class="analyzer-section" id="analyzer">
         <div class="section-heading">
           <div><span class="eyebrow section-eyebrow">THE ANALYZER</span><h2>Start with a leaf.</h2></div>
-          <p>Choose an image or capture one now.<br />Your image is processed by the local model.</p>
+          <p>Choose an image or capture one now.<br />Your image is sent to the server for analysis.</p>
         </div>
 
         <div class="analyzer-card">
@@ -117,7 +117,7 @@
           </div>
 
           <div class="selection-summary" id="selectionSummary" hidden><span><i></i> Ready to analyze</span><strong id="selectedSourceName"></strong></div>
-          <div class="card-bottom"><p class="privacy-note"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5 16 5v4c0 4.3-2.6 7.1-6 8.5C6.6 16.1 4 13.3 4 9.5v-4l6-2.5Z"/><path d="m7.4 10 1.7 1.7 3.6-3.6"/></svg>Private by design <span>·</span> processed on this device</p><button class="button button-primary analyze-button" id="analyzeButton" type="button" disabled>Analyze plant <span aria-hidden="true">→</span></button></div>
+          <div class="card-bottom"><p class="privacy-note"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5 16 5v4c0 4.3-2.6 7.1-6 8.5C6.6 16.1 4 13.3 4 9.5v-4l6-2.5Z"/><path d="m7.4 10 1.7 1.7 3.6-3.6"/></svg>Server inference</p><button class="button button-primary analyze-button" id="analyzeButton" type="button" disabled>Analyze plant <span aria-hidden="true">→</span></button></div>
           <div class="loading-state" id="loadingState" role="status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span><div><strong>Reading leaf patterns…</strong><small>Running YOLO detection on your image</small></div></div>
           <div class="error-message" id="errorMessage" role="alert" hidden></div>
         </div>
@@ -138,7 +138,7 @@
         </section>
       </section>
 
-      <section class="about-section" id="about"><div class="about-inner"><div class="about-heading"><span class="eyebrow section-eyebrow">ABOUT PLANT DISEASE DETECTION</span><h2>A research model,<br /><span>made approachable.</span></h2><p>A small, local demo that turns a leaf image into model detections. Built on PlantDoc for research and portfolio exploration.</p></div><div class="model-facts"><div class="fact-card"><span class="fact-icon">◉</span><small>MODEL</small><strong>YOLO26n</strong></div><div class="fact-card"><span class="fact-icon">▧</span><small>DATASET</small><strong>PlantDoc</strong></div><div class="fact-card"><span class="fact-icon">⌗</span><small>IMAGE SIZE</small><strong>640 × 640</strong></div><div class="fact-card"><span class="fact-icon">⌁</span><small>RUNTIME</small><strong>CPU · Local</strong></div></div><p class="disclaimer">Research and demonstration only. This prototype is not a substitute for professional agricultural diagnosis.</p></div></section>
+      <section class="about-section" id="about"><div class="about-inner"><div class="about-heading"><span class="eyebrow section-eyebrow">ABOUT PLANT DISEASE DETECTION</span><h2>A research model,<br /><span>made approachable.</span></h2><p>A small research demo that turns a leaf image into model detections. Built on PlantDoc for research and portfolio exploration.</p></div><div class="model-facts"><div class="fact-card"><span class="fact-icon">◉</span><small>MODEL</small><strong>YOLO26n</strong></div><div class="fact-card"><span class="fact-icon">▧</span><small>DATASET</small><strong>PlantDoc</strong></div><div class="fact-card"><span class="fact-icon">⌗</span><small>IMAGE SIZE</small><strong>640 × 640</strong></div><div class="fact-card"><span class="fact-icon">⌁</span><small>RUNTIME</small><strong>CPU &#183; Cloud</strong></div></div><p class="disclaimer">Research and demonstration only. This prototype is not a substitute for professional agricultural diagnosis.</p></div></section>
     </main>
 
     <footer class="site-footer">
@@ -148,7 +148,7 @@
       </a>
       <div class="footer-details">
         <span>Developed by Monika G</span>
-        <span><strong>GitHub:</strong> <a href="https://github.com/monikag-creator" target="_blank" rel="noopener noreferrer">https://github.com/monikag-creator <span aria-hidden="true">&#8599;</span></a></span>
+        <span><strong>GitHub:</strong> <a href="https://github.com/monikag-creator/plant-disease-detection" target="_blank" rel="noopener noreferrer">https://github.com/monikag-creator/plant-disease-detection <span aria-hidden="true">&#8599;</span></a></span>
       </div>
     </footer>
   </body>
