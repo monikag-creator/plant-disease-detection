@@ -22,6 +22,7 @@ const capturePreview = $("#capturePreview");
 const capturePlaceholder = $("#capturePlaceholder");
 const takePhotoButton = $("#takePhotoButton");
 const LIVE_INTERVAL_MS = 400;
+const LIVE_FRAME_MAX_BYTES = 12 * 1024 * 1024;
 
 let selectedFile = null;
 let previewUrl = null;
@@ -31,6 +32,7 @@ let liveActive = false;
 let liveTimer = null;
 let liveAbortController = null;
 let cameraRunId = 0;
+let liveInferenceBusy = false;
 let captureStream = null;
 let captureRunId = 0;
 let captureStarting = false;
@@ -144,13 +146,13 @@ function addChip(container, caption, value) {
 
 function renderDetections(detections) {
   detectionList.replaceChildren();
-  const foundPlants = detections.length > 0;
-  detectionList.hidden = !foundPlants;
-  noDetection.hidden = foundPlants;
+  const hasDetections = detections.length > 0;
+  detectionList.hidden = !hasDetections;
+  noDetection.hidden = hasDetections;
   $("#detectionCount").textContent = `${detections.length} ${detections.length === 1 ? "detection" : "detections"}`;
   const hasDiseaseTerm = detections.some((item) => item.disease_name && item.disease_name !== "Not specified by class label");
   const badge = $("#healthBadge");
-  badge.textContent = foundPlants ? (hasDiseaseTerm ? "Diseased" : "Healthy") : "No plant found";
+  badge.textContent = hasDetections ? (hasDiseaseTerm ? "Diseased" : "Healthy") : "No disease detected";
   badge.classList.toggle("diseased", hasDiseaseTerm);
 
   for (const detection of detections) {
@@ -166,7 +168,6 @@ function renderDetections(detections) {
     titleRow.append(title, confidence);
     const chips = document.createElement("div");
     chips.className = "chips";
-    addChip(chips, "Plant", detection.plant_name || "Not parsed");
     addChip(chips, "Disease", detection.disease_name || "Not specified");
     const track = document.createElement("div");
     track.className = "confidence-track";
@@ -181,10 +182,10 @@ function renderDetections(detections) {
     detectionList.append(card);
   }
 
-  if (foundPlants) {
+  if (hasDetections) {
     const first = detections[0];
     const condition = first.disease_name && first.disease_name !== "Not specified by class label";
-    $("#tipsTitle").textContent = condition ? first.disease_name : `${first.plant_name} leaf`;
+    $("#tipsTitle").textContent = condition ? first.disease_name : "Detected class";
     $("#tipsDescription").textContent = condition
       ? `The model matched visible features to “${first.disease_name}”. This is a model class label, not a confirmed diagnosis.`
       : `The model returned “${first.class_name}”. No disease term is specified in this class label.`;
@@ -447,7 +448,7 @@ function drawLiveDetections(payload) {
 
 function scheduleLiveFrame(runId, delay = LIVE_INTERVAL_MS) {
   clearTimeout(liveTimer);
-  if (!liveActive || runId !== cameraRunId) return;
+  if (!liveActive || runId !== cameraRunId || liveInferenceBusy) return;
   liveTimer = window.setTimeout(() => inferLiveFrame(runId), delay);
 }
 
@@ -463,12 +464,21 @@ async function inferLiveFrame(runId) {
     scheduleLiveFrame(runId, 150);
     return;
   }
-  const scale = Math.min(1, 640 / Math.max(width, height));
+  // Keep enough source detail for small lesions; the backend performs the
+  // model's standard 640px resize, just as it does for uploaded images.
+  const scale = Math.min(1, 1280 / Math.max(width, height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(width * scale));
   canvas.height = Math.max(1, Math.round(height * scale));
-  canvas.getContext("2d", { alpha: false }).drawImage(video, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.76));
+  const context = canvas.getContext("2d", { alpha: false });
+  if (!context) {
+    liveStatus.textContent = "Could not read the camera frame";
+    liveDetectionSummary.textContent = "This browser could not create an image from the camera.";
+    scheduleLiveFrame(runId, LIVE_INTERVAL_MS);
+    return;
+  }
+  context.drawImage(video, 0, 0, canvas.width, canvas.height);
+  let blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
   if (!liveActive || runId !== cameraRunId) return;
   if (!blob) {
     liveStatus.textContent = "Could not read the camera frame";
@@ -476,16 +486,32 @@ async function inferLiveFrame(runId) {
     scheduleLiveFrame(runId, LIVE_INTERVAL_MS);
     return;
   }
+  if (blob.size > LIVE_FRAME_MAX_BYTES) {
+    const reducedScale = Math.sqrt(LIVE_FRAME_MAX_BYTES / blob.size) * 0.9;
+    canvas.width = Math.max(1, Math.round(canvas.width * reducedScale));
+    canvas.height = Math.max(1, Math.round(canvas.height * reducedScale));
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82));
+    if (!liveActive || runId !== cameraRunId) return;
+    if (!blob || blob.size > LIVE_FRAME_MAX_BYTES) {
+      liveStatus.textContent = "Camera frame is too large to send";
+      liveDetectionSummary.textContent = "Lower the camera resolution or move closer to the leaf, then retry.";
+      scheduleLiveFrame(runId, LIVE_INTERVAL_MS);
+      return;
+    }
+  }
 
   const formData = new FormData();
   formData.append("image", blob, "live-camera.jpg");
+  if (liveInferenceBusy) return;
+  liveInferenceBusy = true;
   const controller = new AbortController();
   liveAbortController = controller;
   let timedOut = false;
   const timeoutId = window.setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, 30000);
+  }, 45000);
   try {
     liveStatus.textContent = "Analyzing current frame";
     const response = await fetch("/api/predict", {
@@ -494,23 +520,26 @@ async function inferLiveFrame(runId) {
       headers: { "X-PlantDoc-Mode": "live" },
       signal: controller.signal,
     });
-    const payload = await response.json();
-    if (!response.ok) throw new Error(payload.error || "Live inference is temporarily unavailable.");
-    if (!Array.isArray(payload.detections) || !payload.image) throw new Error("The model returned an incomplete live result.");
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(payload?.error || `Inference service returned HTTP ${response.status}.`);
+    if (!Array.isArray(payload?.detections) || !payload.image?.width || !payload.image?.height) {
+      throw new Error("The model returned an incomplete live result.");
+    }
     if (liveActive && runId === cameraRunId) drawLiveDetections(payload);
   } catch (error) {
     if (liveActive && runId === cameraRunId) {
       liveStatus.textContent = timedOut ? "Inference is taking longer than expected" : "Connection issue · retrying";
       liveDetectionSummary.textContent = timedOut
-        ? "The model is still busy. Live detection will retry shortly."
-        : "Could not reach the inference service. Retrying shortly.";
+        ? "The model is taking longer than expected. Live detection will retry shortly."
+        : `${error.message || "Could not reach the inference service."} Retrying shortly.`;
       clearLiveOverlay();
     }
   } finally {
     clearTimeout(timeoutId);
+    liveInferenceBusy = false;
     if (liveAbortController === controller) liveAbortController = null;
-    if (liveActive && runId === cameraRunId) {
-      scheduleLiveFrame(runId, Math.max(0, LIVE_INTERVAL_MS - (performance.now() - startedAt)));
+    if (liveActive) {
+      scheduleLiveFrame(cameraRunId, Math.max(0, LIVE_INTERVAL_MS - (performance.now() - startedAt)));
     }
   }
 }
@@ -596,8 +625,9 @@ function stopCamera(reason = "") {
   liveActive = false;
   clearTimeout(liveTimer);
   liveTimer = null;
-  if (liveAbortController) liveAbortController.abort();
-  liveAbortController = null;
+  // Let the one already-submitted API request finish. This cannot stop the
+  // synchronous YOLO call on the server; keeping the busy guard until its
+  // response prevents a quick restart from queueing a second frame.
   if (cameraStream) cameraStream.getTracks().forEach((track) => track.stop());
   cameraStream = null;
   if (video) {
