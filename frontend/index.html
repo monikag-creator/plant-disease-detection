@@ -67,9 +67,8 @@
           <div class="card-topline"><div class="card-title"><span class="step-mark">01</span><div><strong>Analyze an image</strong><small>Upload a clear leaf photo</small></div></div><span class="size-note">JPG, PNG, WEBP <i>·</i> MAX 12 MB</span></div>
 
           <div class="tabs" role="tablist" aria-label="Image source">
-            <button class="tab active" id="uploadTab" role="tab" aria-selected="true" aria-controls="uploadPanel" data-panel="uploadPanel" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3m0 0L6.5 6.5M10 3l3.5 3.5M4 12v4a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-4"/></svg>Upload image</button>
-            <button class="tab" id="captureTab" role="tab" aria-selected="false" aria-controls="capturePanel" data-panel="capturePanel" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6.5h3l1.2-2h5.6l1.2 2h3v9H3v-9Z"/><circle cx="10" cy="11" r="2.8"/></svg>Capture image</button>
-            <button class="tab" id="cameraTab" role="tab" aria-selected="false" aria-controls="cameraPanel" data-panel="cameraPanel" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6.5h3l1.2-2h5.6l1.2 2h3v9H3v-9Z"/><circle cx="10" cy="11" r="2.8"/></svg>Live camera</button>
+            <button class="tab active" id="uploadTab" role="tab" aria-selected="true" aria-controls="uploadPanel" data-panel="uploadPanel" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3m0 0L6.5 6.5M10 3l3.5 3.5M4 12v4a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-4"/></svg>Upload Image</button>
+            <button class="tab" id="captureTab" role="tab" aria-selected="false" aria-controls="capturePanel" data-panel="capturePanel" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6.5h3l1.2-2h5.6l1.2 2h3v9H3v-9Z"/><circle cx="10" cy="11" r="2.8"/></svg>Capture Photo</button>
           </div>
 
           <div class="tab-panel" id="uploadPanel" role="tabpanel" aria-labelledby="uploadTab">
@@ -107,20 +106,19 @@
             </div>
           </div>
 
-          <div class="tab-panel camera-panel" id="cameraPanel" role="tabpanel" aria-labelledby="cameraTab" hidden>
-            <div class="camera-frame" id="cameraFrame"><video id="cameraVideo" playsinline muted aria-label="Live camera preview" hidden></video><canvas id="liveOverlay" class="live-overlay" aria-hidden="true" hidden></canvas><div class="camera-placeholder" id="cameraPlaceholder"><span class="camera-icon"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 9h6l2-3h8l2 3h6v17H4V9Z"/><circle cx="16" cy="17" r="5"/></svg></span><strong id="cameraPlaceholderTitle">Ready when you are</strong><span id="cameraPlaceholderText">Allow camera access to start real-time detection.</span></div></div>
-            <div class="live-readout" aria-live="polite"><span class="live-indicator" id="liveIndicator"><i></i></span><span id="liveStatus">Camera is off</span><strong id="liveDetectionSummary">Detection results will appear here.</strong></div>
-            <div class="camera-actions">
-              <button class="button button-secondary" id="startCameraButton" type="button">Start camera</button>
-              <button class="camera-stop" id="stopCameraButton" type="button" hidden>Turn camera off</button>
-            </div>
-          </div>
-
           <div class="selection-summary" id="selectionSummary" hidden><span><i></i> Ready to analyze</span><strong id="selectedSourceName"></strong></div>
           <div class="card-bottom"><p class="privacy-note"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5 16 5v4c0 4.3-2.6 7.1-6 8.5C6.6 16.1 4 13.3 4 9.5v-4l6-2.5Z"/><path d="m7.4 10 1.7 1.7 3.6-3.6"/></svg>Server inference</p><button class="button button-primary analyze-button" id="analyzeButton" type="button" disabled>Analyze plant <span aria-hidden="true">→</span></button></div>
           <div class="loading-state" id="loadingState" role="status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span><div><strong>Reading leaf patterns…</strong><small>Running YOLO detection on your image</small></div></div>
           <div class="error-message" id="errorMessage" role="alert" hidden></div>
         </div>
+
+        <aside class="model-scope-notice" role="note" aria-labelledby="modelScopeTitle">
+          <span class="model-scope-icon" aria-hidden="true">⚠️</span>
+          <div>
+            <h3 id="modelScopeTitle">Model Scope</h3>
+            <p>This model supports disease detection only for the plant and disease classes included in its training dataset. Predictions for unsupported plants may be inaccurate.</p>
+          </div>
+        </aside>
 
         <section class="results-section" id="results" aria-live="polite" hidden>
           <div class="results-heading"><div><span class="eyebrow section-eyebrow">MODEL RESULTS</span><h2>Here’s what we found.</h2></div><button class="text-action" id="analyzeAnother" type="button">New analysis <span>↗</span></button></div>

@@ -11,28 +11,14 @@ const errorMessage = $("#errorMessage");
 const resultsSection = $("#results");
 const detectionList = $("#detectionList");
 const noDetection = $("#noDetection");
-const video = $("#cameraVideo");
-const cameraFrame = $("#cameraFrame");
-const cameraPlaceholder = $("#cameraPlaceholder");
-const liveOverlay = $("#liveOverlay");
-const liveStatus = $("#liveStatus");
-const liveDetectionSummary = $("#liveDetectionSummary");
 const captureVideo = $("#captureVideo");
 const capturePreview = $("#capturePreview");
 const capturePlaceholder = $("#capturePlaceholder");
 const takePhotoButton = $("#takePhotoButton");
-const LIVE_INTERVAL_MS = 400;
-const LIVE_FRAME_MAX_BYTES = 12 * 1024 * 1024;
 
 let selectedFile = null;
 let previewUrl = null;
-let cameraStream = null;
 let resultPayload = null;
-let liveActive = false;
-let liveTimer = null;
-let liveAbortController = null;
-let cameraRunId = 0;
-let liveInferenceBusy = false;
 let captureStream = null;
 let captureRunId = 0;
 let captureStarting = false;
@@ -120,7 +106,6 @@ function initTheme() {
 function switchTab(panelId) {
   const isCapture = panelId === "capturePanel";
   clearSelection();
-  stopCamera();
   stopCaptureCamera();
   document.querySelectorAll(".tab").forEach((tab) => {
     const active = tab.dataset.panel === panelId;
@@ -402,245 +387,10 @@ function retakePhoto() {
   startCaptureCamera();
 }
 
-function drawLiveDetections(payload) {
-  const rect = cameraFrame.getBoundingClientRect();
-  if (!rect.width || !rect.height || !payload.image?.width || !payload.image?.height) return;
-  const ratio = window.devicePixelRatio || 1;
-  const width = Math.round(rect.width * ratio);
-  const height = Math.round(rect.height * ratio);
-  if (liveOverlay.width !== width || liveOverlay.height !== height) {
-    liveOverlay.width = width;
-    liveOverlay.height = height;
-  }
-  const context = liveOverlay.getContext("2d");
-  context.setTransform(ratio, 0, 0, ratio, 0, 0);
-  context.clearRect(0, 0, rect.width, rect.height);
-  const scaleX = rect.width / payload.image.width;
-  const scaleY = rect.height / payload.image.height;
-  const detections = payload.detections || [];
-  for (const detection of detections) {
-    const box = detection.bbox || detection;
-    const x = box.x1 * scaleX;
-    const y = box.y1 * scaleY;
-    const boxWidth = (box.x2 - box.x1) * scaleX;
-    const boxHeight = (box.y2 - box.y1) * scaleY;
-    const label = `${detection.class_name} ${(detection.confidence * 100).toFixed(0)}%`;
-    context.lineWidth = 2.5;
-    context.strokeStyle = "#c6f28a";
-    context.fillStyle = "rgba(18, 42, 27, .88)";
-    context.strokeRect(x, y, boxWidth, boxHeight);
-    context.font = "600 13px Inter, system-ui, sans-serif";
-    const labelWidth = context.measureText(label).width + 14;
-    const labelY = Math.max(0, y - 25);
-    context.fillRect(x, labelY, labelWidth, 23);
-    context.fillStyle = "#ffffff";
-    context.fillText(label, x + 7, labelY + 16);
-  }
-  if (detections.length) {
-    const first = detections[0];
-    liveDetectionSummary.textContent = `${detections.length} ${detections.length === 1 ? "detection" : "detections"} · ${first.class_name} · ${(first.confidence * 100).toFixed(1)}%`;
-    liveStatus.textContent = "Live detection active";
-  } else {
-    liveDetectionSummary.textContent = "No plant detected in this frame";
-    liveStatus.textContent = "Scanning for visible plants";
-  }
-}
-
-function scheduleLiveFrame(runId, delay = LIVE_INTERVAL_MS) {
-  clearTimeout(liveTimer);
-  if (!liveActive || runId !== cameraRunId || liveInferenceBusy) return;
-  liveTimer = window.setTimeout(() => inferLiveFrame(runId), delay);
-}
-
-async function inferLiveFrame(runId) {
-  if (!liveActive || runId !== cameraRunId || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
-    if (liveActive && runId === cameraRunId) scheduleLiveFrame(runId, 150);
-    return;
-  }
-  const startedAt = performance.now();
-  const width = video.videoWidth;
-  const height = video.videoHeight;
-  if (!width || !height) {
-    scheduleLiveFrame(runId, 150);
-    return;
-  }
-  // Keep enough source detail for small lesions; the backend performs the
-  // model's standard 640px resize, just as it does for uploaded images.
-  const scale = Math.min(1, 1280 / Math.max(width, height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(width * scale));
-  canvas.height = Math.max(1, Math.round(height * scale));
-  const context = canvas.getContext("2d", { alpha: false });
-  if (!context) {
-    liveStatus.textContent = "Could not read the camera frame";
-    liveDetectionSummary.textContent = "This browser could not create an image from the camera.";
-    scheduleLiveFrame(runId, LIVE_INTERVAL_MS);
-    return;
-  }
-  context.drawImage(video, 0, 0, canvas.width, canvas.height);
-  let blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
-  if (!liveActive || runId !== cameraRunId) return;
-  if (!blob) {
-    liveStatus.textContent = "Could not read the camera frame";
-    liveDetectionSummary.textContent = "Checking the camera stream and retrying.";
-    scheduleLiveFrame(runId, LIVE_INTERVAL_MS);
-    return;
-  }
-  if (blob.size > LIVE_FRAME_MAX_BYTES) {
-    const reducedScale = Math.sqrt(LIVE_FRAME_MAX_BYTES / blob.size) * 0.9;
-    canvas.width = Math.max(1, Math.round(canvas.width * reducedScale));
-    canvas.height = Math.max(1, Math.round(canvas.height * reducedScale));
-    context.drawImage(video, 0, 0, canvas.width, canvas.height);
-    blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82));
-    if (!liveActive || runId !== cameraRunId) return;
-    if (!blob || blob.size > LIVE_FRAME_MAX_BYTES) {
-      liveStatus.textContent = "Camera frame is too large to send";
-      liveDetectionSummary.textContent = "Lower the camera resolution or move closer to the leaf, then retry.";
-      scheduleLiveFrame(runId, LIVE_INTERVAL_MS);
-      return;
-    }
-  }
-
-  const formData = new FormData();
-  formData.append("image", blob, "live-camera.jpg");
-  if (liveInferenceBusy) return;
-  liveInferenceBusy = true;
-  const controller = new AbortController();
-  liveAbortController = controller;
-  let timedOut = false;
-  const timeoutId = window.setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, 45000);
-  try {
-    liveStatus.textContent = "Analyzing current frame";
-    const response = await fetch("/api/predict", {
-      method: "POST",
-      body: formData,
-      headers: { "X-PlantDoc-Mode": "live" },
-      signal: controller.signal,
-    });
-    const payload = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(payload?.error || `Inference service returned HTTP ${response.status}.`);
-    if (!Array.isArray(payload?.detections) || !payload.image?.width || !payload.image?.height) {
-      throw new Error("The model returned an incomplete live result.");
-    }
-    if (liveActive && runId === cameraRunId) drawLiveDetections(payload);
-  } catch (error) {
-    if (liveActive && runId === cameraRunId) {
-      liveStatus.textContent = timedOut ? "Inference is taking longer than expected" : "Connection issue · retrying";
-      liveDetectionSummary.textContent = timedOut
-        ? "The model is taking longer than expected. Live detection will retry shortly."
-        : `${error.message || "Could not reach the inference service."} Retrying shortly.`;
-      clearLiveOverlay();
-    }
-  } finally {
-    clearTimeout(timeoutId);
-    liveInferenceBusy = false;
-    if (liveAbortController === controller) liveAbortController = null;
-    if (liveActive) {
-      scheduleLiveFrame(cameraRunId, Math.max(0, LIVE_INTERVAL_MS - (performance.now() - startedAt)));
-    }
-  }
-}
-
-function clearLiveOverlay() {
-  const context = liveOverlay.getContext("2d");
-  context.clearRect(0, 0, liveOverlay.width, liveOverlay.height);
-}
-
-function resetCameraPanel(message = "Ready when you are") {
-  cameraPlaceholder.hidden = false;
-  video.hidden = true;
-  liveOverlay.hidden = true;
-  cameraFrame.style.aspectRatio = "16 / 9";
-  $("#cameraPlaceholderTitle").textContent = message;
-  $("#cameraPlaceholderText").textContent = "Allow camera access to start real-time detection.";
-  $("#startCameraButton").hidden = false;
-  $("#startCameraButton").disabled = false;
-  $("#stopCameraButton").hidden = true;
-  $("#liveIndicator").classList.remove("is-live");
-  liveStatus.textContent = "Camera is off";
-  liveDetectionSummary.textContent = "Detection results will appear here.";
-  clearLiveOverlay();
-}
-
-async function startCamera() {
-  setError("");
-  if (!navigator.mediaDevices?.getUserMedia) {
-    setError("Live camera requires a secure connection (HTTPS or localhost). Use Upload image instead.");
-    return;
-  }
-  if (liveActive || cameraStream) return;
-  const runId = ++cameraRunId;
-  $("#startCameraButton").disabled = true;
-  liveStatus.textContent = "Requesting camera access…";
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
-      audio: false,
-    });
-    if (runId !== cameraRunId) {
-      stream.getTracks().forEach((track) => track.stop());
-      return;
-    }
-    cameraStream = stream;
-    video.srcObject = stream;
-    video.hidden = false;
-    cameraPlaceholder.hidden = true;
-    liveOverlay.hidden = false;
-    await video.play();
-    if (runId !== cameraRunId) return;
-    const setCameraRatio = () => {
-      if (video.videoWidth && video.videoHeight) cameraFrame.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
-    };
-    setCameraRatio();
-    video.addEventListener("loadedmetadata", setCameraRatio, { once: true });
-    liveActive = true;
-    $("#startCameraButton").hidden = true;
-    $("#stopCameraButton").hidden = false;
-    $("#liveIndicator").classList.add("is-live");
-    liveStatus.textContent = "Live detection active";
-    liveDetectionSummary.textContent = "Scanning for visible plants";
-    for (const track of stream.getTracks()) {
-      track.addEventListener("ended", () => {
-        if (runId === cameraRunId && liveActive) stopCamera("Camera stream ended");
-      }, { once: true });
-    }
-    scheduleLiveFrame(runId, 0);
-  } catch (error) {
-    if (runId !== cameraRunId) return;
-    const message = error.name === "NotAllowedError" || error.name === "PermissionDeniedError"
-      ? "Camera access was blocked. Allow camera access in your browser and try again."
-      : error.name === "NotFoundError"
-        ? "No camera was found on this device. You can still upload an image."
-        : "Could not start the camera. Check browser permissions or use Upload image.";
-    stopCamera();
-    setError(message);
-  }
-}
-
-function stopCamera(reason = "") {
-  cameraRunId += 1;
-  liveActive = false;
-  clearTimeout(liveTimer);
-  liveTimer = null;
-  // Let the one already-submitted API request finish. This cannot stop the
-  // synchronous YOLO call on the server; keeping the busy guard until its
-  // response prevents a quick restart from queueing a second frame.
-  if (cameraStream) cameraStream.getTracks().forEach((track) => track.stop());
-  cameraStream = null;
-  if (video) {
-    video.pause();
-    video.srcObject = null;
-  }
-  resetCameraPanel(reason || "Ready when you are");
-}
-
 function resetForNewAnalysis() {
   clearSelection();
   const activePanel = document.querySelector('.tab[aria-selected="true"]')?.dataset.panel;
-  if (activePanel === "cameraPanel" || activePanel === "capturePanel") switchTab(activePanel);
+  if (activePanel === "capturePanel") switchTab(activePanel);
   $("#analyzer").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
@@ -662,8 +412,6 @@ fileInput.addEventListener("change", () => selectImage(fileInput.files?.[0]));
 $("#removeButton").addEventListener("click", clearSelection);
 analyzeButton.addEventListener("click", analyzeImage);
 $("#analyzeAnother").addEventListener("click", resetForNewAnalysis);
-$("#startCameraButton").addEventListener("click", startCamera);
-$("#stopCameraButton").addEventListener("click", () => stopCamera());
 takePhotoButton.addEventListener("click", captureSinglePhoto);
 $("#openCaptureCameraButton").addEventListener("click", startCaptureCamera);
 $("#retakePhotoButton").addEventListener("click", retakePhoto);
@@ -673,6 +421,5 @@ document.querySelectorAll(".image-view").forEach((button) => button.addEventList
 for (const eventName of ["dragenter", "dragover"]) dropzone.addEventListener(eventName, (event) => { event.preventDefault(); dropzone.classList.add("dragging"); });
 for (const eventName of ["dragleave", "drop"]) dropzone.addEventListener(eventName, (event) => { event.preventDefault(); dropzone.classList.remove("dragging"); });
 dropzone.addEventListener("drop", (event) => selectImage(event.dataTransfer.files?.[0]));
-window.addEventListener("beforeunload", () => { stopCamera(); stopCaptureCamera(); });
-window.addEventListener("resize", () => { if (liveActive) clearLiveOverlay(); });
+
 fetch("/api/health").then((response) => { if (!response.ok) throw new Error(); }).catch(() => setError("The analysis service is offline. Start the PlantDoc AI backend, then reload this page."));

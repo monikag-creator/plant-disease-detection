@@ -17,6 +17,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import urlparse
 
+import torch
 from PIL import Image, UnidentifiedImageError
 from ultralytics import YOLO
 
@@ -78,9 +79,14 @@ def parse_upload(body: bytes, content_type: str) -> tuple[str, bytes]:
     raise ValueError("No image file was supplied")
 
 
-def predict(filename: str, raw: bytes, *, include_images: bool = True) -> dict:
+def predict(filename: str, raw: bytes) -> dict:
     if len(raw) > MAX_UPLOAD_BYTES:
         raise ValueError("Image must be 12 MB or smaller")
+    original = None
+    temp_path = None
+    results = None
+    result = None
+    annotated = None
     try:
         with Image.open(io.BytesIO(raw)) as im:
             im.verify()
@@ -92,12 +98,12 @@ def predict(filename: str, raw: bytes, *, include_images: bool = True) -> dict:
     suffix = Path(filename).suffix.lower()
     if suffix not in {".jpg", ".jpeg", ".png", ".webp", ".bmp"}:
         suffix = ".jpg"
-    with NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-        tmp.write(raw)
-        temp_path = Path(tmp.name)
     try:
+        with NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+            temp_path = Path(tmp.name)
+            tmp.write(raw)
         assert MODEL is not None
-        with MODEL_LOCK:
+        with torch.inference_mode():
             results = MODEL.predict(
                 source=str(temp_path), imgsz=IMAGE_SIZE, device="cpu", save=False, verbose=False
             )
@@ -119,7 +125,7 @@ def predict(filename: str, raw: bytes, *, include_images: bool = True) -> dict:
                     "disease_name": parsed["disease"],
                     "confidence": float(confidence),
                     "bbox": bbox,
-                    # Flat coordinates make the compact live-camera response easy to consume.
+                    # Flat coordinates remain part of the prediction response.
                     **bbox,
                 })
         response = {
@@ -130,12 +136,26 @@ def predict(filename: str, raw: bytes, *, include_images: bool = True) -> dict:
             "inference_device": "CPU",
             "image_size": IMAGE_SIZE,
         }
-        if include_images:
-            response["original_image"] = image_data_url(original)
-            response["annotated_image"] = annotated_data_url(result.plot())
+        response["original_image"] = image_data_url(original)
+        annotated = result.plot()
+        response["annotated_image"] = annotated_data_url(annotated)
         return response
     finally:
-        temp_path.unlink(missing_ok=True)
+        # Ultralytics reuses its Predictor instance and otherwise retains the
+        # most recent batch and Results, including decoded source image arrays.
+        predictor = getattr(MODEL, "predictor", None) if MODEL is not None else None
+        if predictor is not None:
+            predictor.batch = None
+            predictor.results = None
+            predictor.dataset = None
+            predictor.plotted_img = None
+        if original is not None:
+            original.close()
+        annotated = None
+        result = None
+        results = None
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -159,18 +179,45 @@ class Handler(SimpleHTTPRequestHandler):
         if urlparse(self.path).path != "/api/predict":
             self._json(404, {"error": "Route not found"})
             return
+        if not MODEL_LOCK.acquire(blocking=False):
+            # Reject concurrent uploads before reading their bodies so inference
+            # requests cannot accumulate as waiting threads with image bytes.
+            self.close_connection = True
+            self.send_response(503)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Retry-After", "1")
+            self.send_header("Connection", "close")
+            payload = json.dumps(
+                {"error": "Inference is busy; retry shortly."}, separators=(",", ":")
+            ).encode("utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            try:
+                self.wfile.write(payload)
+            except (BrokenPipeError, ConnectionResetError):
+                LOG.debug("Busy response client disconnected")
+            return
+        body = None
+        raw = None
+        payload = None
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if length <= 0 or length > MAX_UPLOAD_BYTES + 1024 * 1024:
                 raise ValueError("Image must be 12 MB or smaller")
-            filename, raw = parse_upload(self.rfile.read(length), self.headers.get("Content-Type", ""))
-            compact_live_response = self.headers.get("X-PlantDoc-Mode", "").casefold() == "live"
-            self._json(200, predict(filename, raw, include_images=not compact_live_response))
+            body = self.rfile.read(length)
+            filename, raw = parse_upload(body, self.headers.get("Content-Type", ""))
+            payload = predict(filename, raw)
+            self._json(200, payload)
         except ValueError as exc:
             self._json(400, {"error": str(exc)})
         except Exception:
             LOG.exception("Inference request failed")
             self._json(500, {"error": "Inference failed. Check the backend log for details."})
+        finally:
+            body = None
+            raw = None
+            payload = None
+            MODEL_LOCK.release()
 
     def _json(self, status: int, payload: dict):
         data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -181,7 +228,7 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             self.wfile.write(data)
         except (BrokenPipeError, ConnectionResetError):
-            # A live camera may be turned off while an inference is in progress.
+            # The client disconnected before the inference response was written.
             LOG.debug("Client disconnected before the response was written")
 
     def log_message(self, format, *args):
