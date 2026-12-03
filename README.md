@@ -25,7 +25,7 @@ Plant diseases can reduce crop health and productivity, while manual identificat
 3. Fine-tuned a pretrained **YOLO26n** model for plant disease detection.
 4. Evaluated the model using precision, recall, and mAP metrics.
 5. Integrated the trained `best.pt` checkpoint with a Python backend.
-6. Built a responsive web interface for image upload, photo capture, and live camera prediction.
+6. Built a responsive web interface for image upload, photo capture.
 7. Deployed the complete prototype using Render.
 
 ## Business Solution
